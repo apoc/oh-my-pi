@@ -763,6 +763,9 @@ export class AgentProtocolHandler implements ProtocolHandler {
 	 * pre-existing global scan untouched.
 	 */
 	async #outputScope(context: ResolveContext | undefined): Promise<Pick<OutputTarget, "dirs" | "root" | "storage">> {
+		// A confined fork reads its source's agent outputs in place, nothing else.
+		const forkDir = context?.session?.forkSourceArtifactsDir;
+		if (forkDir) return { dirs: [forkDir] };
 		const storage = callerTranscriptStorage(context);
 		const registry = (storage && context?.agentRegistry) || AgentRegistry.global();
 		const root = context?.sessionFile

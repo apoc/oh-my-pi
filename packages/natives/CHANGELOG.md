@@ -122,6 +122,11 @@
 - Fixed shell commands such as `cp -R` failing on paths with doubled slashes inside a Git worktree ([#21255](https://github.com/can1357/oh-my-pi/issues/21255)).
 - Fixed built-in `lsof` on OverlayFS, including Docker filesystems, to list only processes holding the specified file open or, for a mount root, open files beneath that mount ([#21325](https://github.com/can1357/oh-my-pi/pull/21325) by [@sjawhar](https://github.com/sjawhar)).
 - Fixed built-in `rsync` error reporting to match rsync 3.5.1 when `--keep-dirlinks` encounters a destination directory symlink with mismatched permissions or when a local receiver is stopped with `SIGUSR1` before transfer begins ([#21304](https://github.com/can1357/oh-my-pi/pull/21304) by [@sjawhar](https://github.com/sjawhar), [#21303](https://github.com/can1357/oh-my-pi/pull/21303) by [@sjawhar](https://github.com/sjawhar)).
+### Added
+
+- Added the `InstanceHost` class: a same-machine instance publishing one entry and one endpoint (Unix socket or current-user named pipe) in an owner-only registry directory, shared by every namespace it serves; `InstanceHost.shared(dir)` returns the process-wide host
+- Added the `MeshNode` class, the native engine behind oh my pi mesh (same-machine discovery through the `mesh` namespace of an `InstanceHost`, LAN discovery over mDNS and static peers with an AES-256-GCM sealed transport, snapshots, request/response messaging with tracked answers via `request`, `awaitReply` and `forgetPending`, and `peerCounts`), plus `meshDeriveKey`, `meshPassphraseCheck(phrase)` and `meshLimits()` (the protocol's text, field and watch-lifetime caps)
+- Added `publishCollab(host, onQuery)`, `listCollabHosts({ dir, timeoutMs })` and `resolveCollabHostLink(selector, access, { dir, timeoutMs })`, the native local Collab host registry: a host serves the `collab` namespace of an `InstanceHost` and answers queries through `CollabRegistration.respond()`; link failures reject with an `Error` whose `code` is `not_found`, `ambiguous`, `stale_generation`, `access_unavailable` or `unreachable` (`registry_dir` for an insecure or unreadable registry directory)
 
 ## [19.4.7] - 2026-12-06
 

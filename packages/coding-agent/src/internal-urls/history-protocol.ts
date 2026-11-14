@@ -82,11 +82,11 @@ import type {
  */
 const completionDiskIds = new LRUCache<string, Promise<string[]>>({ max: 8, ttl: 2000 });
 
-function diskIdsForCompletion(): Promise<string[]> {
-	const key = artifactsDirsFromRegistry({ diskTranscriptsOnly: true }).join("\0");
+function diskIdsForCompletion(forkDir?: string): Promise<string[]> {
+	const key = forkDir ? `\0fork\0${forkDir}` : artifactsDirsFromRegistry({ diskTranscriptsOnly: true }).join("\0");
 	const cached = completionDiskIds.get(key);
 	if (cached) return cached;
-	const ids = sessionFilesFromDisk().then(files => [...files.keys()]);
+	const ids = sessionFilesFromDisk(forkDir, { onlyPreferred: forkDir !== undefined }).then(files => [...files.keys()]);
 	completionDiskIds.set(key, ids);
 	ids.catch(() => completionDiskIds.delete(key));
 	return ids;
@@ -200,6 +200,17 @@ interface RefLookup {
 	visible: AgentRef[];
 	root?: string;
 	storage?: SessionStorage;
+	/** A confined fork's source artifacts dir: the only tree its transcript reads scan. */
+	forkDir?: string;
+}
+
+/** Retained `<id>.jsonl` files a lookup may read: only the fork source's tree for a confined fork. */
+function retainedTranscripts(
+	root: string | undefined,
+	storage: SessionStorage | undefined,
+	forkDir: string | undefined,
+): Promise<Map<string, string>> {
+	return forkDir ? sessionFilesFromDisk(forkDir, { onlyPreferred: true }) : transcriptFiles(root, storage);
 }
 
 /**
@@ -540,13 +551,13 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		if (current === "full") return null;
 		const agentId = url.rawHost || url.hostname;
 		if (!agentId) return null;
-		const { ref, root, storage } = await this.#lookup(agentId, context);
+		const { ref, root, storage, forkDir } = await this.#lookup(agentId, context);
 		if (!ref && current === "bare") return null;
 		// A custom storage key is not a physical path a caller can open.
 		if (storage) return null;
 		if (ref?.sessionFile) return ref.sessionFile;
 		if (ref?.session) return null;
-		return (await this.#findTranscript(ref?.id ?? agentId, root, undefined))?.file ?? null;
+		return (await this.#findTranscript(ref?.id ?? agentId, root, undefined, forkDir))?.file ?? null;
 	}
 
 	/**
@@ -555,6 +566,9 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 	 * Both the bare index and `history://<id>` lookups read this one source.
 	 */
 	async #roster(context: ResolveContext | undefined): Promise<Omit<RefLookup, "ref">> {
+		// A confined fork sees only its source's transcript tree, read in place.
+		const forkDir = context?.session?.forkSourceArtifactsDir ?? context?.forkSourceArtifactsDir;
+		if (forkDir) return { visible: [], forkDir };
 		const storage = callerTranscriptStorage(context);
 		const registry = (storage && context?.agentRegistry) || AgentRegistry.global();
 		// A caller resolving a possibly-parked id refreshes its own root's
@@ -576,14 +590,14 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 	 * skipping advisor transcripts.
 	 */
 	async #lookup(agentId: string, context: ResolveContext | undefined): Promise<RefLookup> {
-		const { visible, root, storage } = await this.#roster(context);
+		const { visible, root, storage, forkDir } = await this.#roster(context);
 		let ref = visible.find(candidate => candidate.id === agentId);
 		if (!ref) {
 			// Case-insensitive fallback: agent ids are human-typed (e.g. AuthLoader).
 			const lower = agentId.toLowerCase();
 			ref = visible.find(candidate => candidate.id.toLowerCase() === lower);
 		}
-		return { ref, visible, root, storage };
+		return { ref, visible, root, storage, forkDir };
 	}
 
 	#resolveCurrentFull(url: InternalUrl, context: ResolveContext | undefined): InternalResource {
@@ -631,8 +645,8 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		if (current === "full") return this.#resolveCurrentFull(url, context);
 		const agentId = url.rawHost || url.hostname;
 		if (!agentId) {
-			const { visible, root, storage } = await this.#roster(context);
-			const content = await this.#renderIndex(visible, root, storage);
+			const { visible, root, storage, forkDir } = await this.#roster(context);
+			const content = await this.#renderIndex(visible, root, storage, forkDir);
 			return {
 				url: url.href,
 				content,
@@ -641,13 +655,13 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			};
 		}
 
-		const { ref, visible, root, storage } = await this.#lookup(agentId, context);
+		const { ref, visible, root, storage, forkDir } = await this.#lookup(agentId, context);
 		const reader = context?.session ? (context.session.getActiveModel?.() ?? null) : undefined;
 		// No agent is named `current`: the caller means its own session's history.
 		if (!ref && current === "bare") return this.#resolveCurrentFull(url, context);
 		if (!ref) {
 			// A registry miss can still have a retained transcript in the caller's tree.
-			const retained = await this.#resolveRetained(url, agentId, root, storage, reader);
+			const retained = await this.#resolveRetained(url, agentId, root, storage, reader, forkDir);
 			if (retained) return { ...retained, url: url.href };
 
 			const known = visible.map(candidate => candidate.id);
@@ -666,7 +680,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		} else {
 			// No live session and no retained sessionFile: the transcript may still
 			// be present in the caller's artifacts tree.
-			const retained = await this.#resolveRetained(url, ref.id, root, storage, reader);
+			const retained = await this.#resolveRetained(url, ref.id, root, storage, reader, forkDir);
 			if (retained) return { ...retained, url: url.href };
 			if (ref.status === "running") {
 				// Registered before its session or JSONL exists: the worker is alive,
@@ -713,8 +727,9 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		root: string | undefined,
 		storage: SessionStorage | undefined,
 		reader: Model | null | undefined,
+		forkDir: string | undefined,
 	): Promise<InternalResource | undefined> {
-		const match = await this.#findTranscript(agentId, root, storage);
+		const match = await this.#findTranscript(agentId, root, storage, forkDir);
 		if (!match) return undefined;
 		const messages = await loadSessionTranscriptReadOnly(match.file, storage);
 		const content = renderTranscriptMessages(
@@ -736,8 +751,9 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		agentId: string,
 		root: string | undefined,
 		storage: SessionStorage | undefined,
+		forkDir: string | undefined,
 	): Promise<{ id: string; file: string } | undefined> {
-		const files = await transcriptFiles(root, storage);
+		const files = await retainedTranscripts(root, storage, forkDir);
 		const lower = agentId.toLowerCase();
 		let match: { id: string; file: string } | undefined;
 		for (const [id, file] of files) {
@@ -753,6 +769,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		refs: AgentRef[],
 		root: string | undefined,
 		storage: SessionStorage | undefined,
+		forkDir: string | undefined,
 	): Promise<string> {
 		const entries: IndexEntry[] = refs.map(ref => ({
 			id: ref.id,
@@ -763,7 +780,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		}));
 		// Merge retained transcripts for agents absent from the registry.
 		const registered = new Set(refs.map(ref => ref.id));
-		for (const id of (await transcriptFiles(root, storage)).keys()) {
+		for (const id of (await retainedTranscripts(root, storage, forkDir)).keys()) {
 			if (registered.has(id)) continue;
 			entries.push({ id, status: storage ? "stored" : "on disk", kind: "—", parent: "—", lastActivity: "—" });
 		}
@@ -784,7 +801,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 	async complete(_query?: string, context?: ResolveContext): Promise<UrlCompletion[]> {
 		const completions: UrlCompletion[] = [];
 		const seen = new Set<string>();
-		const { visible, root, storage } = await this.#roster(context);
+		const { visible, root, storage, forkDir } = await this.#roster(context);
 		for (const ref of visible) {
 			seen.add(ref.id);
 			completions.push({
@@ -792,7 +809,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 				description: `${ref.status} · ${ref.kind}${ref.parentId ? ` · parent ${ref.parentId}` : ""}`,
 			});
 		}
-		const ids = storage ? (await transcriptFiles(root, storage)).keys() : await diskIdsForCompletion();
+		const ids = storage ? (await transcriptFiles(root, storage)).keys() : await diskIdsForCompletion(forkDir);
 		for (const id of ids) {
 			if (seen.has(id)) continue;
 			seen.add(id);

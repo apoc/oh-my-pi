@@ -24,7 +24,7 @@ use super::{
 	SKIP_PARENT, TOUCH, VERSION, WELCOME, fields, platform, read_exact, read_some, write_bytes,
 	write_frame,
 };
-use crate::ipc::accept_retry;
+use crate::ipc::{accept_retry, into_js};
 
 const MAX_PEERS: usize = 256;
 const MAX_UNIDENTIFIED: usize = 16;
@@ -253,7 +253,7 @@ impl TouchBroker {
 					Self { shared }
 				}))
 			},
-			|env, outcome| outcome.map_err(|error| error.into_js(env)),
+			|env, outcome| outcome.map_err(|error| into_js(error, env)),
 		)
 	}
 

@@ -407,6 +407,7 @@ import { createRatchetPrelude } from "./ratchet/prelude-definition";
 import { createArchivePrelude } from "./archive/prelude-definition";
 import { ToolContextStore, type ToolSecretBoundary } from "./tools/context";
 import { isIrcEnabled } from "./irc/messaging";
+import { onGatedToolsChanged } from "./tools/gated-tools-signal";
 import { imageGenTool } from "./tools/image-gen";
 import { isFindEnabled } from "./tools/jfind";
 import { wrapToolWithMetaNotice } from "./tools/output-meta";
@@ -3036,6 +3037,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			},
 			restrictToolNames,
 			allowRestrictedExtensionTools,
+			get forkSourceArtifactsDir() {
+				return sessionManager.getForkSourceArtifactsDir() ?? undefined;
+			},
+			get forkSource() {
+				return sessionManager.getForkSource() ?? undefined;
+			},
 			get hasEditTool() {
 				if (options.hasEditTool !== undefined) return options.hasEditTool;
 				const requestedToolNames = options.toolNames ? normalizeToolNames(options.toolNames) : undefined;
@@ -6339,6 +6346,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			cfgModelRoles.listen(session, () => reconcileGatedTools({ refreshPrompt: false }));
 			// A judge rejecting the account withdraws `find` (and its hints) once no native judge is left.
 			session.addDisposer(onJudgeRejection(modelRegistry, () => void reconcileGatedTools({ refreshPrompt: false })));
+			// Some built-in tools are offered only while runtime state holds: follow its changes. The
+			// prompt reads that state only through the tool set, so refresh it only when that changes.
+			if (taskDepth === 0) {
+				session.addDisposer(
+					onGatedToolsChanged(() => {
+						if (!session.isDisposed) void reconcileGatedTools({ refreshPrompt: false });
+					}),
+				);
+			}
 		}
 		// Any setting can reshape what the head renders (`task.steps` swaps the task parameter,
 		// `tools.maxTimeout` rewrites bash's `timeout`, a prompt input changes the system prompt):

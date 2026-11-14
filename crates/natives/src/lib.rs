@@ -32,6 +32,7 @@ pub mod block;
 mod bundled_libc;
 pub mod chromium;
 pub mod clipboard;
+pub mod collab_registry;
 pub mod console_input;
 pub mod console_threads;
 pub mod crash_handler;
@@ -52,6 +53,7 @@ pub mod held_files;
 pub mod highlight;
 /// HDiffPatch single-stream binary patch application.
 pub mod hpatch;
+pub mod instances;
 /// Local IPC over Unix domain sockets / Windows named pipes.
 pub mod ipc;
 pub mod js;
@@ -60,6 +62,7 @@ pub mod line_match;
 pub mod live;
 pub mod memory;
 pub mod mermaid;
+pub mod mesh;
 mod nonce;
 pub mod oauth_callback;
 /// PDF inspection and Markdown conversion.

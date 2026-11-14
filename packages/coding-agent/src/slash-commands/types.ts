@@ -41,6 +41,14 @@ export interface BuiltinSlashCommand {
 	inlineHint?: string;
 	/** TUI-only dynamic status text for command-name autocomplete. Static `description` remains canonical for ACP/help. */
 	getTuiAutocompleteDescription?: (runtime: TuiSlashCommandRuntime) => string | undefined;
+	/**
+	 * TUI argument completer built from `subcommands`, replacing the declarative subcommand completer
+	 * (e.g. completions that continue past the subcommand into live state).
+	 */
+	createArgumentCompletions?: (
+		subcommands: SubcommandDef[],
+		runtime?: TuiSlashCommandRuntime,
+	) => (argumentPrefix: string) => AutocompleteItem[] | null;
 }
 
 /** Parsed slash-command text after stripping the leading "/". */

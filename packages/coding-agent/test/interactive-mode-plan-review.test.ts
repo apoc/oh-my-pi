@@ -5,7 +5,6 @@ import { Agent, AgentBusyError, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
-import * as registry from "@oh-my-pi/pi-coding-agent/collab/registry";
 import { MAX_REPLICATED_PAYLOAD_BYTES } from "@oh-my-pi/pi-coding-agent/collab/replication-shrink";
 import { KeybindingsManager, setKeybindings } from "@oh-my-pi/pi-coding-agent/config/keybindings/keybindings";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -20,6 +19,7 @@ import type {
 import { ExtensionRuntime } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { resolveLocalUrlToPath } from "@oh-my-pi/pi-coding-agent/internal-urls";
+import * as instances from "@oh-my-pi/pi-coding-agent/instances";
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
 import type { SubmittedUserInput } from "@oh-my-pi/pi-coding-agent/modes/types";
 import type { HookSelectorSlider } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/hook-selector";
@@ -32,6 +32,7 @@ import { convertToLlm, SILENT_ABORT_MARKER, USER_INTERRUPT_LABEL } from "@oh-my-
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { AUTO_THINKING } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import { InstanceHost } from "@oh-my-pi/pi-natives";
 import { formatNumber, TempDir } from "@oh-my-pi/pi-utils";
 import { PlanReviewModel } from "../src/ui/overlays/panels/plan-review-model";
 import { initTheme } from "../src/ui/theme/service";
@@ -382,17 +383,19 @@ describe("InteractiveMode plan review rendering", () => {
 	});
 
 	describe("collab plan review", () => {
+		let instanceHost: InstanceHost;
+
 		beforeEach(() => {
 			installInMemoryRelay();
-			const publish = registry.publishCollabHost;
-			vi.spyOn(registry, "publishCollabHost").mockImplementation((source, options) =>
-				publish(source, { ...options, dir: tempDir.path() }),
-			);
+			// Rooms publish on a temp-dir instance host instead of the process's shared one.
+			instanceHost = new InstanceHost({ dir: tempDir.path() });
+			vi.spyOn(instances, "sharedInstanceHost").mockReturnValue(instanceHost);
 		});
 
 		afterEach(async () => {
 			await runDeferred();
 			uninstallInMemoryRelay();
+			await instanceHost.close();
 		});
 
 		it("offers the plan only to writers and executes their enabled pick once", async () => {

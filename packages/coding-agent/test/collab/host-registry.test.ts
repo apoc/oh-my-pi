@@ -7,8 +7,9 @@
  * publication fails, and guests never add an entry. Guest asks survive or
  * settle correctly across transitions, demotions, and reconnects.
  *
- * Publication is redirected into a temp dir by a spy on `publishCollabHost`,
- * so the registry's real Unix-socket IPC runs without touching ~/.omp.
+ * Every test gets a real instance host in a temp dir (standing in for the
+ * process's shared one), so the registry's real IPC runs without touching
+ * ~/.omp. A call-through spy on `publishCollabHost` counts and gates publications.
  */
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn, vi } from "bun:test";
 import * as fs from "node:fs/promises";
@@ -24,10 +25,12 @@ import * as registry from "@oh-my-pi/pi-coding-agent/collab/registry";
 import { CollabSocket } from "@oh-my-pi/pi-coding-agent/collab/relay-client";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import * as instances from "@oh-my-pi/pi-coding-agent/instances";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { InstanceHost } from "@oh-my-pi/pi-natives";
 import {
 	hostContext,
 	joinRawGuest,
@@ -105,13 +108,13 @@ function makeHostContext(): { ctx: InteractiveModeContext; state: HostState } {
 
 /**
  * The real publisher, captured before any spy: after an abandoned afterEach skips restoreAllMocks, reading it in
- * beforeEach would capture the stale spy, which spyOn hands back again, and `redirected` would call itself forever.
+ * beforeEach would capture the stale spy, which spyOn hands back again, and the call-through would call itself forever.
  */
-const realPublishCollabHost = registry.publishCollabHost;
+const realPublish = registry.publishCollabHost;
 
 let tmp: string;
 let publishSpy: Mock<typeof registry.publishCollabHost>;
-let redirected: typeof registry.publishCollabHost;
+let instanceHost: InstanceHost;
 let capturedSockets: FakeWebSocket[] = [];
 let host: CollabHost | undefined;
 
@@ -125,8 +128,10 @@ beforeEach(async () => {
 			capturedSockets.push(this);
 		}
 	} as unknown as typeof WebSocket;
-	redirected = (source, options) => realPublishCollabHost(source, { ...options, dir: tmp });
-	publishSpy = spyOn(registry, "publishCollabHost").mockImplementation(redirected);
+	// Every room publishes on this temp-dir host; the spy calls through to the genuine registry (real IPC).
+	instanceHost = new InstanceHost({ dir: tmp });
+	spyOn(instances, "sharedInstanceHost").mockReturnValue(instanceHost);
+	publishSpy = spyOn(registry, "publishCollabHost").mockImplementation(realPublish);
 	host = undefined;
 });
 
@@ -157,6 +162,7 @@ afterEach(async () => {
 		await runDeferred();
 		if (host) await stopWithinDeadline(host);
 	} finally {
+		await instanceHost.close();
 		uninstallInMemoryRelay();
 		await fs.rm(tmp, { recursive: true, force: true });
 	}
@@ -182,7 +188,7 @@ function holdPublication(gate: Promise<unknown>) {
 	publishSpy.mockImplementation(async (source, options) => {
 		publishing.resolve();
 		await gate;
-		return redirected(source, options);
+		return realPublish(source, options);
 	});
 	return publishing.promise;
 }
@@ -519,14 +525,14 @@ describe("collab host guest asks", () => {
 describe("collab host registry lifecycle (#6099)", () => {
 	it("publishes metadata once after the relay connects, hands out links per access, and never publishes for guests", async () => {
 		const { ctx, state } = makeHostContext();
-		host = new CollabHost(ctx, { instanceId: "host-under-test", generation: 3, access: "control" });
+		host = new CollabHost(ctx, { generation: 3, access: "control" });
 		expect(await listed()).toEqual([]);
 		await host.start(RELAY_URL, WEB_URL);
 
 		const [snapshot, ...rest] = await listed();
 		expect(rest).toEqual([]);
 		expect(snapshot).toMatchObject({
-			instanceId: "host-under-test",
+			instanceId: instanceHost.instanceId,
 			generation: 3,
 			pid: process.pid,
 			sessionId: state.sessionId,
@@ -537,15 +543,13 @@ describe("collab host registry lifecycle (#6099)", () => {
 		});
 		// A listing never carries a link in any field.
 		expect(JSON.stringify(snapshot)).not.toContain(WEB_URL);
-		expect(await registry.resolveCollabHostLink("host-under-test", "control", { dir: tmp })).toEqual({
-			instanceId: "host-under-test",
+		expect(await registry.resolveCollabHostLink(host.instanceId, "control", { dir: tmp })).toEqual({
+			instanceId: host.instanceId,
 			generation: 3,
 			access: "control",
 			url: host.webLink,
 		});
-		expect((await registry.resolveCollabHostLink("host-under-test", "view", { dir: tmp })).url).toBe(
-			host.webViewLink,
-		);
+		expect((await registry.resolveCollabHostLink(host.instanceId, "view", { dir: tmp })).url).toBe(host.webViewLink);
 
 		// A guest is a real relay peer, but joining publishes nothing extra.
 		await joinWelcomed(host.link);
@@ -703,7 +707,7 @@ describe("collab host registry lifecycle (#6099)", () => {
 
 	it("refuses guest actions and discovery from the moment stop() begins, while the goodbye is still draining", async () => {
 		const { ctx, state } = makeHostContext();
-		await start(ctx, { instanceId: "stopping-host" });
+		await start(ctx);
 		const writer = await joinWelcomed(host!.link);
 		// Hold the goodbye drain open: stop() has begun but the relay socket is still up.
 		const drain = Promise.withResolvers<void>();
@@ -725,7 +729,7 @@ describe("collab host registry lifecycle (#6099)", () => {
 		await handled.promise;
 		// Discovery omits the room (teardown withdraws it) and hands out no link.
 		expect(await listed()).toEqual([]);
-		await expect(registry.resolveCollabHostLink("stopping-host", "control", { dir: tmp })).rejects.toMatchObject({
+		await expect(registry.resolveCollabHostLink(host!.instanceId, "control", { dir: tmp })).rejects.toMatchObject({
 			code: "not_found",
 		});
 		flush.mockRestore();
@@ -792,7 +796,7 @@ describe("collab host registry lifecycle (#6099)", () => {
 		publishSpy.mockImplementation(async (source, options) => {
 			publishing.resolve();
 			await state.tornDown.promise;
-			const publication = await redirected(source, options);
+			const publication = await realPublish(source, options);
 			const close = publication.close.bind(publication);
 			publication.close = () => {
 				// close() is idempotent and both teardown and the aborted start call it.
@@ -801,17 +805,17 @@ describe("collab host registry lifecycle (#6099)", () => {
 			};
 			return publication;
 		});
-		host = new CollabHost(ctx, { instanceId: "reused-endpoint" });
+		host = new CollabHost(ctx);
 		const started = host.start(RELAY_URL, WEB_URL);
 		await publishing.promise;
 		await host.stop("session switched").then(() => events.push("stopped"));
 		await started.catch(() => {});
 
-		// A successor on the same endpoint path is only safe if withdrawal preceded stop()'s resolution.
+		// A successor on the same instance host is only safe if withdrawal preceded stop()'s resolution.
 		expect(events).toEqual(["withdrawn", "stopped"]);
 		expect(await listed()).toEqual([]);
-		publishSpy.mockImplementation(redirected);
-		const successor = new CollabHost(ctx, { instanceId: "reused-endpoint", generation: 2 });
+		publishSpy.mockImplementation(realPublish);
+		const successor = new CollabHost(ctx, { generation: 2 });
 		await successor.start(RELAY_URL, WEB_URL);
 		expect((await listed()).map(h => h.generation)).toEqual([2]);
 		await successor.stop("done");

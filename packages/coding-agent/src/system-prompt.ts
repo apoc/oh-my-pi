@@ -1046,6 +1046,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		subagent,
 		agentMessaging,
 		mcpUriAccess,
+		mesh: toolPromptNames.has("mesh_peers"),
 	};
 	const filteredSkills = renderSkillDescriptions(
 		hasSkillReader ? skills.filter(skill => isSkillListed(skill, hiddenSkills)) : [],
