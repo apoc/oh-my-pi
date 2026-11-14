@@ -1805,6 +1805,18 @@ dependencies = [
 
 [[package]]
 name = "dns-lookup"
+version = "3.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e39034cee21a2f5bbb66ba0e3689819c4bb5d00382a282006e802a7ffa6c41d"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "socket2",
+ "windows-sys 0.60.2",
+]
+
+[[package]]
+name = "dns-lookup"
 version = "4.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "263c0ccfc6b3b6a93e959edad4f985779e76c0b36dbb2e13e3d27c690974adf1"
@@ -4268,6 +4280,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0a05c691e1fae256cf7013d99dad472dc52d5543322761f83ec8d47eab40d2b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ignore"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5068,6 +5090,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mdns-sd"
+version = "0.21.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6743ed743ff2bada2b8651ef298d3f98addb0b74844f19cdd57137d8bd0219e"
+dependencies = [
+ "fastrand",
+ "flume",
+ "if-addrs",
+ "mio",
+ "socket-pktinfo",
+ "socket2",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5149,6 +5185,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a"
 dependencies = [
  "libc",
+ "log",
  "wasi",
  "windows-sys 0.61.2",
 ]
@@ -5770,7 +5807,7 @@ dependencies = [
  "bzip2",
  "chrono",
  "clap",
- "dns-lookup",
+ "dns-lookup 4.0.2",
  "fancy-regex 0.19.2",
  "flate2",
  "flume",
@@ -5877,6 +5914,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "omp-instances"
+version = "19.4.7"
+dependencies = [
+ "libc",
+ "omp-ipc",
+ "parking_lot",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "omp-ipc"
+version = "19.4.7"
+dependencies = [
+ "libc",
+ "memchr",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "omp-iso"
 version = "19.4.7"
 dependencies = [
@@ -5887,6 +5952,25 @@ dependencies = [
  "tokio",
  "windows-sys 0.61.2",
  "xutf",
+]
+
+[[package]]
+name = "omp-mesh"
+version = "19.4.7"
+dependencies = [
+ "base64 0.23.1",
+ "dns-lookup 3.0.1",
+ "if-addrs",
+ "mdns-sd",
+ "omp-instances",
+ "parking_lot",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -5928,7 +6012,10 @@ dependencies = [
  "omp-builtins",
  "omp-diff",
  "omp-edit",
+ "omp-instances",
+ "omp-ipc",
  "omp-iso",
+ "omp-mesh",
  "omp-predict",
  "omp-shell",
  "omp-vcs",
@@ -7830,6 +7917,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "socket-pktinfo"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "512f5c35377cf69f350b106df2366c3a1df6bd01b047a7a58c8390b70d28838d"
+dependencies = [
+ "libc",
+ "socket2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

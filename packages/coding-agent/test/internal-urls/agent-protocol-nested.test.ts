@@ -189,6 +189,7 @@ it("leaves out the messaging guidance when the session cannot message other agen
 		settingsApproval: false,
 		outReplies: false,
 		subagent: true,
+		mesh: false,
 	};
 	expect(handler.promptDoc(host)).toContain("write = message");
 	expect(handler.promptDoc({ ...host, crossInstanceAgents: true })).toContain("agent://peers");

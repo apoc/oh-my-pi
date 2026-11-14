@@ -8,6 +8,7 @@ import { cfgCompactionExperimentalContextManagement } from "../session/context-s
 import { cfgEvalJs, cfgEvalPy } from "../eval/settings";
 import { cfgLspEnabled } from "../lsp/settings";
 import toolInterceptorQuestionsFile from "../prompts/judge/tool-interceptor.json" with { type: "json" };
+import { cfgMeshEnabled } from "../mesh/settings";
 import { cfgTaskMaxRecursionDepth } from "../task/settings";
 
 const EMPTY_STRING_ARRAY: string[] = [];
@@ -1587,6 +1588,7 @@ export const cfgBuiltinToolGates = combine({
 	grep: cfgGrepEnabled,
 	launch: cfgLaunchEnabled,
 	lsp: cfgLspEnabled,
+	mesh: cfgMeshEnabled,
 	security: cfgSecurityEnabled,
 	taskMaxRecursionDepth: cfgTaskMaxRecursionDepth,
 	todo: cfgTodoEnabled,

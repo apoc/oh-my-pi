@@ -5,6 +5,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { buildSessionContextView } from "@oh-my-pi/pi-coding-agent/session/context-view";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { SessionMemory } from "@oh-my-pi/pi-coding-agent/session/session-memory";
 import * as repoContext from "@oh-my-pi/pi-coding-agent/utils/active-repo-context";
 import type { WorkspaceTree } from "@oh-my-pi/pi-coding-agent/workspace-tree";
 import { LeanSessionKit } from "./helpers/sdk-lean-session";
@@ -73,6 +74,73 @@ describe("AgentSession context-file reload on session reset", () => {
 			expect(observedAtRepoCompletion[0]).toBe(true);
 			return reset;
 		});
+	});
+});
+
+describe("AgentSession conversationId across a context reset", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("changes as soon as the conversation is emptied, before the memory reset settles", async () => {
+		await using kit = new LeanSessionKit("@pi-conversation-id-", { keys: ["openai"] });
+		const session = await kit.start({ settings: Settings.isolated({ "compaction.enabled": false }) });
+		const memoryReset = Promise.withResolvers<void>();
+		try {
+			const before = session.conversationId;
+			const memoryResetEntered = Promise.withResolvers<void>();
+			vi.spyOn(SessionMemory.prototype, "resetContextForNewTranscript").mockImplementation(async () => {
+				memoryResetEntered.resolve();
+				await memoryReset.promise;
+			});
+
+			const reset = session.resetSessionContext();
+			await Promise.race([
+				memoryResetEntered.promise,
+				reset.then(() => {
+					throw new Error("reset settled before the memory reset");
+				}),
+			]);
+			// The conversation is already empty here; a reply to the old one must not match.
+			expect(session.conversationId).not.toBe(before);
+
+			memoryReset.resolve();
+			expect(await reset).toBeTruthy();
+			expect(session.conversationId).not.toBe(before);
+		} finally {
+			memoryReset.resolve();
+		}
+	});
+
+	it("stays changed when the memory reset throws", async () => {
+		await using kit = new LeanSessionKit("@pi-conversation-id-", { keys: ["openai"] });
+		const session = await kit.start({ settings: Settings.isolated({ "compaction.enabled": false }) });
+		const before = session.conversationId;
+		vi.spyOn(SessionMemory.prototype, "resetContextForNewTranscript").mockRejectedValue(new Error("memory down"));
+
+		await expect(session.resetSessionContext()).rejects.toThrow("memory down");
+		expect(session.conversationId).not.toBe(before);
+	});
+
+	it("keeps the id when the current session is reloaded from disk", async () => {
+		await using kit = new LeanSessionKit("@pi-conversation-id-", { keys: ["openai"] });
+		const cwd = kit.dir.path();
+		const session = await kit.start({
+			settings: Settings.isolated({ "compaction.enabled": false }),
+			sessionManager: SessionManager.create(cwd, kit.dir.join("sessions")),
+		});
+		await session.sendCustomMessage(
+			{ customType: "note", content: "persist the session", display: true },
+			{ triggerTurn: false },
+		);
+		await session.sessionManager.ensureOnDisk();
+		await session.sessionManager.flush();
+		const original = session.conversationId;
+		expect(await session.resetSessionContext()).toBeTruthy();
+		expect(session.conversationId).not.toBe(original);
+		const before = session.conversationId;
+		await session.reload();
+		expect(session.conversationId).toBe(before);
 	});
 });
 

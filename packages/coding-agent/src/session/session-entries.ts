@@ -121,6 +121,11 @@ export interface SessionHeader {
 	inheritedThroughEntryId?: string;
 	/** Spend this session already held when it was forked: its counters start from zero above it. */
 	forkBaseline?: SessionSpend;
+	/**
+	 * Source session file of a confined read-only fork. Its artifacts stay in the
+	 * source: `history://`, `agent://`, and inherited `local://` spills read them from there.
+	 */
+	forkSource?: string;
 }
 
 /** A session's spend as the status line bills it: its own calls, its subagent tree's, and their AI credits. */
@@ -192,6 +197,11 @@ export interface NewSessionOptions {
 	 * from outside check it with `SessionManager.assertSessionIdAvailable` first.
 	 */
 	sessionId?: string;
+	/**
+	 * Fork source the new session is confined to: a subagent of a confined fork reads `history://`
+	 * and `agent://` only within that source's artifacts, like the fork itself.
+	 */
+	forkSource?: string;
 }
 
 export interface SessionEntryBase {

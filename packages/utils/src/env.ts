@@ -156,6 +156,7 @@ function filterChildShellEnvInternal(
 	env: Record<string, string | undefined>,
 	cwd: string,
 	onDotenvValue?: (value: string) => void,
+	onDotenvName?: (name: string) => void,
 ): Record<string, string> {
 	const runtimeLaunchEnvValues = env === Bun.env || env === process.env ? launchEnvValues : undefined;
 	const result = filterProcessEnv(env);
@@ -221,6 +222,7 @@ function filterChildShellEnvInternal(
 			// from a project dotenv file, not the parent shell.
 			const value = result[key];
 			if (value !== undefined) onDotenvValue?.(value);
+			if (key in result) onDotenvName?.(key);
 			delete result[key];
 		} else if (
 			result[key] === launchEnv[key] ||
@@ -232,6 +234,7 @@ function filterChildShellEnvInternal(
 			// value match against the Bun-parsed dotenv.
 			const value = result[key];
 			if (value !== undefined) onDotenvValue?.(value);
+			if (key in result) onDotenvName?.(key);
 			delete result[key];
 		}
 	}
@@ -257,6 +260,21 @@ export function getDotenvEnvValues(
 	const values = new Set<string>();
 	filterChildShellEnvInternal(env, cwd, value => values.add(value));
 	return [...values];
+}
+
+/**
+ * True when `Bun.env[name]` came from the launch directory's dotenv files (`.env`, `.env.<mode>`,
+ * `.env.local`), whether Bun autoloaded them or omp did, rather than from the launch environment.
+ * Decided like {@link filterChildShellEnv}: by the launch environment when it is known (procfs,
+ * `--no-env-file`), otherwise by the dotenv files defining the same value. `cwd` defaults to the
+ * project directory at startup (where those files were loaded from), not a later `setProjectDir`.
+ */
+export function isEnvFromProjectDotenv(name: string, cwd: string = launchProjectDir): boolean {
+	let found = false;
+	filterChildShellEnvInternal(Bun.env, cwd, undefined, key => {
+		if (key === name) found = true;
+	});
+	return found;
 }
 
 /**

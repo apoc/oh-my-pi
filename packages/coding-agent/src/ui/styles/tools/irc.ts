@@ -1,4 +1,4 @@
-/** `omp.irc.*` cards: a head line, then the message lines behind a dim quote rail, capped while collapsed. */
+/** `omp.irc.*` and `omp.mesh.*` cards: a head line, then the message lines behind a dim quote rail, capped while collapsed. */
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { elapsedAt } from "@oh-my-pi/pi-tui/term/painters/elapsed";
@@ -67,3 +67,4 @@ function paintIrcCard(node: UiNode, cx: PaintContext): Block {
 }
 
 defineRolePainter("card", "omp.irc", paintIrcCard, { prefix: true });
+defineRolePainter("card", "omp.mesh", paintIrcCard, { prefix: true });

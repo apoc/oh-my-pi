@@ -8,7 +8,7 @@ use std::{
 	time::Duration,
 };
 
-use super::platform;
+use omp_ipc as platform;
 
 mod broker;
 mod owner;

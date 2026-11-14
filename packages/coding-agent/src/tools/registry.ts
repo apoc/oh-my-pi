@@ -74,6 +74,9 @@ import { MemoryEditTool } from "./memory-edit";
 import { MemoryRecallTool } from "./memory-recall";
 import { MemoryReflectTool } from "./memory-reflect";
 import { MemoryRetainTool } from "./memory-retain";
+import { isMeshToolSession } from "../mesh/tool-refs";
+import { MeshPeersTool } from "./mesh-peers";
+import { MeshSendTool } from "./mesh-send";
 import { wrapToolWithMetaNotice } from "./output-meta";
 import { ReadTool } from "./read";
 import { type PlanProposalHandler, specialToolCommands } from "./resolve";
@@ -319,6 +322,10 @@ export interface ToolSession {
 	restrictToolNames?: boolean;
 	/** Restricted session that admits its bound extensions' tools; restricted task subagents inherit it. */
 	allowRestrictedExtensionTools?: boolean;
+	/** Confined forks: the source session's artifacts dir, read in place by history://, agent:// and local:// spill fallbacks. */
+	readonly forkSourceArtifactsDir?: string;
+	/** Confined forks: the source session file; every subagent the fork spawns is confined to it too. */
+	readonly forkSource?: string;
 	/** Task recursion depth (0 = top-level, 1 = first child, etc.) */
 	taskDepth?: number;
 	/**
@@ -643,6 +650,8 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	reflect: MemoryReflectTool.createIf,
 	learn: LearnTool.createIf,
 	manage_skill: ManageSkillTool.createIf,
+	mesh_peers: MeshPeersTool.createIf,
+	mesh_send: MeshSendTool.createIf,
 };
 
 export const HIDDEN_TOOLS: Record<HiddenToolName, ToolFactory> = {
@@ -876,6 +885,8 @@ async function buildBuiltinToolPlan(
 				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings))
 			);
 		}
+		// The bound top-level session only, whatever the requested list says: mesh responders and subagents never get mesh tools.
+		if (name === "mesh_peers" || name === "mesh_send") return isMeshToolSession(session);
 		if (name === "task") return canUseTaskTool(session);
 		return true;
 	};

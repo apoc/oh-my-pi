@@ -13,6 +13,7 @@ import {
 	resolveCollabHostLink,
 } from "@oh-my-pi/pi-coding-agent/collab/registry";
 import Collab from "@oh-my-pi/pi-coding-agent/commands/collab";
+import { InstanceHost } from "@oh-my-pi/pi-natives";
 import { type CliConfig, CliUsageError } from "@oh-my-pi/pi-utils/cli";
 
 interface HostFixture {
@@ -24,7 +25,8 @@ interface HostFixture {
 function host(name: string, fields: Partial<CollabHostSnapshot>): HostFixture {
 	return {
 		snapshot: {
-			instanceId: `host-${name}`,
+			// Native instance ids are 16 lowercase letters or digits.
+			instanceId: name.padEnd(16, "0"),
 			generation: 1,
 			pid: process.pid,
 			sessionId: `sess-${name}`,
@@ -57,6 +59,7 @@ const ALPHA = host("alpha", {
 const BRAVO = host("bravo", { generation: 7, startedAt: 1_700_000_100_000 });
 
 const publications: CollabHostPublication[] = [];
+const instanceHosts: InstanceHost[] = [];
 const tmpDirs: string[] = [];
 const CONFIG: CliConfig = { bin: "omp", version: "0.0.0-test", commands: new Map() };
 
@@ -67,13 +70,15 @@ async function makeTmpDir(): Promise<string> {
 }
 
 async function publish(dir: string, fixture: HostFixture): Promise<void> {
+	const instanceHost = new InstanceHost({ dir, instanceId: fixture.snapshot.instanceId });
+	instanceHosts.push(instanceHost);
 	const pub = await publishCollabHost(
 		{
 			snapshot: () => fixture.snapshot,
 			link: access =>
 				access === "view" ? fixture.viewUrl : fixture.snapshot.access === "control" ? fixture.controlUrl : null,
 		},
-		{ dir, instanceId: fixture.snapshot.instanceId },
+		{ host: instanceHost },
 	);
 	publications.push(pub);
 }
@@ -120,6 +125,7 @@ function expectNoUrls(text: string): void {
 afterEach(async () => {
 	vi.restoreAllMocks();
 	await Promise.all(publications.splice(0).map(pub => pub.close()));
+	await Promise.all(instanceHosts.splice(0).map(instanceHost => instanceHost.close()));
 	for (const dir of tmpDirs.splice(0)) {
 		await fs.rm(dir, { recursive: true, force: true });
 	}
@@ -135,8 +141,8 @@ describe("Collab CLI", () => {
 
 		for (const fragment of [
 			"2 active Collab hosts",
-			"host-alpha  Alpha Session (sess-alpha)  /tmp/work/alpha",
-			"host-bravo  sess-bravo  /tmp/work/bravo",
+			`${ALPHA.snapshot.instanceId}  Alpha Session (sess-alpha)  /tmp/work/alpha`,
+			`${BRAVO.snapshot.instanceId}  sess-bravo  /tmp/work/bravo`,
 			`pid ${process.pid}`,
 			"gen 2 · test/alpha-model",
 			"gen 7 · no model",
@@ -150,8 +156,9 @@ describe("Collab CLI", () => {
 	});
 
 	it("renders no activity token for a host that does not report busy", async () => {
-		const text = plain(await runCommand(["list"], await registryWith(host("charlie", { busy: null }))));
-		expect(text).toContain("host-charlie");
+		const charlie = host("charlie", { busy: null });
+		const text = plain(await runCommand(["list"], await registryWith(charlie)));
+		expect(text).toContain(charlie.snapshot.instanceId);
 		// An older host reports nothing, and the row guesses nothing.
 		expect(text).not.toMatch(/working|idle/);
 	});
@@ -178,7 +185,7 @@ describe("Collab CLI", () => {
 				JSON.stringify(
 					{
 						version: COLLAB_REGISTRY_VERSION,
-						instanceId: "host-alpha",
+						instanceId: ALPHA.snapshot.instanceId,
 						generation: 2,
 						access: "control",
 						url: ALPHA.controlUrl,

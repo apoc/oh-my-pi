@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added oh my pi mesh (`mesh.enabled`, off by default): omp instances on the same PC (`mesh.mode: local`) or the LAN (`remote`/`both`: mDNS plus static `mesh.peers`, sealed with a key derived from a shared key phrase) discover each other and exchange `status`, `ask`, `task`, `steer`, `note`, `watch` and `reply` messages with follow-up threads, each kind governed by a `mesh.inbound.*` policy (`allow`, `ask`, `deny`); when `task.maxRecursionDepth` allows nesting, `ask` responders may delegate read-only research to confined `scout` subagents ([docs](../../docs/mesh.md))
+- Added `/mesh`, a manager for peers, pending approvals, mode, key phrase, hide/block and composing messages (native picker sheet on Tern), a `mesh: N local · M remote` status line, `/mesh ask [agent [message]]` for a `/btw`-style conversation with a peer, and `/mesh steer [agent] [message]`; mesh traffic and the answers this instance sends show in the transcript as `MESH ← peer` / `MESH → peer` cards ([docs](../../docs/mesh.md#mesh-ask-and-mesh-steer))
+- Added the `mesh_peers` and `mesh_send` tools and the read-only `mesh://` scheme so the main agent can list peers (optionally ranked by relevance), message them and read peer snapshots and its own threads; `status`/`ask`/`task` answers not back within `mesh.autoBackground.thresholdMs` (default 10s) move to a background `mesh` job whose answer wakes the agent
+- The main agent is told which other agents are on the mesh (name, session, cwd, branch, summary) and which join or leave, without extra model calls (`mesh.announcePeers`), and its system prompt says when to consult a peer and to coordinate before editing files a peer on the same branch may be editing
+- Added `omp mesh list [--json]` to list mesh peers and `omp mesh set-key` to store the mesh key derived from a key phrase
+
+### Changed
+
+- Local Collab host discovery (`omp collab list`, `omp collab link`, `/collab list`) now runs on the shared same-machine instance registry `~/.omp/run/instances` instead of `~/.omp/run/collab-hosts`: a host's instance ID is its process's instance ID, the registry directory is restricted to the current user on Windows too (no longer inheriting the configuration root's ACL), and hosts published by older omp builds are not listed (nor do they list newer ones) ([docs](../../docs/collab.md))
+
 ## [19.4.7] - 2026-12-06
 
 ### Added

@@ -6,8 +6,9 @@
  * session switch revokes the old room before its successor is published; and
  * the published access level caps what `omp collab link` can obtain.
  *
- * Real CollabHost/CollabSocket run over the in-memory relay; publication is
- * redirected into a temp dir via a spy on `publishCollabHost`.
+ * Real CollabHost/CollabSocket run over the in-memory relay; the process's
+ * shared instance host is replaced by a real one in a temp dir (rooms of
+ * "other processes" get their own).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, type Mock, spyOn, vi } from "bun:test";
 import * as fs from "node:fs/promises";
@@ -27,6 +28,7 @@ import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import * as pluginHelpers from "@oh-my-pi/pi-coding-agent/discovery/helpers";
 import { clearOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
+import * as instances from "@oh-my-pi/pi-coding-agent/instances";
 import { CfgProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/cfg-protocol";
 import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
 import { runRootCommand } from "@oh-my-pi/pi-coding-agent/main";
@@ -46,6 +48,7 @@ import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storag
 import { closeSessionIndex } from "@oh-my-pi/pi-coding-agent/session/session-index";
 import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { InstanceHost } from "@oh-my-pi/pi-natives";
 import * as utils from "@oh-my-pi/pi-utils";
 import { getProjectDir, isInteractiveHost, setInteractiveHost, setProjectDir } from "@oh-my-pi/pi-utils";
 import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
@@ -173,6 +176,10 @@ async function settled(calls: number): Promise<void> {
 
 let tmp: string;
 let publishSpy: Mock<typeof registry.publishCollabHost>;
+/** Stands in for this process's shared instance host. */
+let instanceHost: InstanceHost;
+/** Instance hosts of rooms that model another omp process. */
+const otherHosts: InstanceHost[] = [];
 let controller: CollabController | undefined;
 const publishWaiters: (() => void)[] = [];
 let capturedSockets: FakeWebSocket[] = [];
@@ -191,9 +198,11 @@ beforeEach(async () => {
 			capturedSockets.push(this);
 		}
 	} as unknown as typeof WebSocket;
+	instanceHost = new InstanceHost({ dir: tmp });
+	spyOn(instances, "sharedInstanceHost").mockReturnValue(instanceHost);
 	const real = registry.publishCollabHost;
 	publishSpy = spyOn(registry, "publishCollabHost").mockImplementation((source, options) => {
-		const publication = real(source, { ...options, dir: tmp });
+		const publication = real(source, options);
 		for (const wake of publishWaiters.splice(0)) wake();
 		return publication;
 	});
@@ -205,6 +214,8 @@ afterEach(async () => {
 	await controller?.shutdown("test cleanup").catch(() => {});
 	uninstallInMemoryRelay();
 	vi.restoreAllMocks();
+	for (const host of otherHosts.splice(0)) await host.close();
+	await instanceHost.close();
 	setInteractiveHost(savedInteractiveHost);
 	// `runRootCommand` registers the CLI's extension roots process-wide.
 	clearOmpExtensionCliRoots();
@@ -223,7 +234,14 @@ afterEach(async () => {
 
 const hosts = () => registry.listCollabHosts({ dir: tmp });
 const resolveLink = (access: "view" | "control") =>
-	registry.resolveCollabHostLink(controller!.instanceId, access, { dir: tmp });
+	registry.resolveCollabHostLink(instanceHost.instanceId, access, { dir: tmp });
+
+/** A room in "another process": its own instance host in the shared registry dir. */
+function otherInstanceHost(): InstanceHost {
+	const host = new InstanceHost({ dir: tmp });
+	otherHosts.push(host);
+	return host;
+}
 
 function closeHostTransport(): void {
 	const socket = capturedSockets.find(s => s.role === "host");
@@ -319,14 +337,14 @@ describe("interactive collaboration startup", () => {
 	}
 
 	async function startRemote(): Promise<CollabHost> {
-		const remote = new CollabHost(makeControllerContext().ctx);
+		const remote = new CollabHost(makeControllerContext().ctx, { instanceHost: otherInstanceHost() });
 		remoteHosts.push(remote);
 		await remote.start(RELAY_URL);
 		return remote;
 	}
 
-	const ownHosts = async (local: InteractiveMode) =>
-		(await hosts()).filter(h => h.instanceId === local.collabController.instanceId);
+	/** Rooms this process hosts: every one publishes on its shared instance host. */
+	const ownHosts = async () => (await hosts()).filter(h => h.instanceId === instanceHost.instanceId);
 
 	/** Run the real CLI entry over the test session; resolves with its rejection (undefined if it resolved). */
 	async function runStartup(join?: string): Promise<unknown> {
@@ -474,10 +492,10 @@ describe("interactive collaboration startup", () => {
 			await this.collabController.idle();
 			expect(this.sessionManager.getSessionFile()).toBe(localFile);
 			expect(this.session.messages).toMatchObject([{ role: "user", content: "dedicated local transcript" }]);
-			expect(await ownHosts(this)).toMatchObject([{ access: "view", generation: 1 }]);
+			expect(await ownHosts()).toMatchObject([{ access: "view", generation: 1 }]);
 			await this.session.newSession();
 			await this.collabController.idle();
-			expect(await ownHosts(this)).toMatchObject([
+			expect(await ownHosts()).toMatchObject([
 				{ access: "view", generation: 2, sessionId: this.sessionManager.getSessionId() },
 			]);
 			throw finished;
@@ -536,7 +554,7 @@ describe("interactive collaboration startup", () => {
 		await expect(new CollabGuestLink(local).join(remote.link)).rejects.toBe(failure);
 		await local.collabController.idle();
 		expect(local.sessionManager.getSessionFile()).toBe(localFile);
-		expect(await ownHosts(local)).toEqual([]);
+		expect(await ownHosts()).toEqual([]);
 	});
 
 	it("keeps manual join occupancy through post-switch rendering and restores before auto-hosting", async () => {
@@ -548,7 +566,7 @@ describe("interactive collaboration startup", () => {
 		expect(local.sessionManager.getSessionFile()).not.toBe(localFile);
 		expect(local.collabGuest).toBeDefined();
 		expect(local.collabHost).toBeUndefined();
-		expect(await ownHosts(local)).toEqual([]);
+		expect(await ownHosts()).toEqual([]);
 		render.release();
 		await joining;
 		render.restore();
@@ -719,7 +737,7 @@ describe("CollabController", () => {
 		await settled(1);
 		expect(await hosts()).toMatchObject([
 			{
-				instanceId: controller.instanceId,
+				instanceId: instanceHost.instanceId,
 				generation: 1,
 				access: "control",
 				inputRequired: true,
@@ -746,7 +764,7 @@ describe("CollabController", () => {
 		switchSession(state);
 		await settled(1);
 		expect(await hosts()).toMatchObject([
-			{ instanceId: controller.instanceId, generation: 1, sessionId: state.sessionId },
+			{ instanceId: instanceHost.instanceId, generation: 1, sessionId: state.sessionId },
 		]);
 	});
 
@@ -775,7 +793,7 @@ describe("CollabController", () => {
 		["a session switch", switchSession],
 		["a move to a new file because another omp process has it open", moveSessionFile],
 	])("revokes the old room before publishing the next generation on %s", async (_, change) => {
-		const { ctx, state, host: first, controller } = await autoStarted();
+		const { ctx, state, host: first } = await autoStarted();
 		const goodbye = Promise.withResolvers<void>();
 		await joinAsWriter(first, frame => {
 			if (frame.t === "bye") goodbye.resolve();
@@ -796,7 +814,7 @@ describe("CollabController", () => {
 		expect(second).not.toBe(first);
 		expect(second.webLink).not.toBe(first.webLink);
 		expect(await hosts()).toMatchObject([
-			{ instanceId: controller.instanceId, generation: 2, sessionId: state.sessionId },
+			{ instanceId: instanceHost.instanceId, generation: 2, sessionId: state.sessionId },
 		]);
 		expect((await resolveLink("control")).generation).toBe(2);
 	});
@@ -1075,7 +1093,7 @@ describe("CollabController", () => {
 		expect(replacement).not.toBe(first);
 		expect(controller.host).toBe(replacement);
 		expect(await hosts()).toMatchObject([
-			{ instanceId: controller.instanceId, generation: 2, sessionId: state.sessionId, access: "control" },
+			{ instanceId: instanceHost.instanceId, generation: 2, sessionId: state.sessionId, access: "control" },
 		]);
 		await joinAsWriter(replacement);
 	});
