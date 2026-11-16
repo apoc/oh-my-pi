@@ -3852,7 +3852,6 @@ export class InputController {
 					sessionId: manager.getSessionId(),
 					sessionFile: manager.getSessionFile(),
 					activeRepoRoot,
-					forkSourceArtifactsDir: manager.getForkSourceArtifactsDir() ?? undefined,
 				};
 			},
 			keybindings: this.ctx.keybindings,
