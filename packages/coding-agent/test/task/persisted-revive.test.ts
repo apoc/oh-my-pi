@@ -176,8 +176,20 @@ function createRevivedSession(activeToolNames: string[][], extensionRunner?: unk
 
 type InitContract = Partial<Omit<SessionInitEntry, keyof SessionEntryBase | "type" | "systemPrompt">>;
 
-async function createPersistedSession(cwd: string, init: InitContract = {}): Promise<string> {
-	const manager = SessionManager.create(cwd, path.join(cwd, "sessions"));
+/** `forkSource` confines the session: its header records that file, as a mesh `ask` fork's descendants do. */
+async function createPersistedSession(
+	cwd: string,
+	init: InitContract = {},
+	options: { forkSource?: string } = {},
+): Promise<string> {
+	const sessionDir = path.join(cwd, "sessions");
+	const manager =
+		options.forkSource === undefined
+			? SessionManager.create(cwd, sessionDir)
+			: await SessionManager.open(path.join(sessionDir, "confined.jsonl"), sessionDir, undefined, {
+					initialCwd: cwd,
+					forkSource: options.forkSource,
+				});
 	const sessionFile = manager.getSessionFile();
 	if (!sessionFile) throw new Error("Expected a persisted session file");
 	manager.appendSessionInit({
@@ -538,6 +550,24 @@ describe("persisted subagent revival", () => {
 		const cwd = makeTempDir();
 		const ref = createRef(await createPersistedSession(cwd, { isolated: true }));
 		expect(await createFactory(cwd)(ref)).toEqual({ refused: expect.stringContaining("ran isolated") });
+	});
+
+	it("revives a contract-bearing session but leaves the same session transcript-only once its header records a forkSource", async () => {
+		// A confined fork's isolation and host restrictions live only in the spawning process, so a
+		// cold revival of it (or of any subagent confined with it) would silently drop them.
+		const cwd = makeTempDir();
+		const open = await createPersistedSession(cwd);
+		const openRef = createRef(open);
+		expect(await createFactory(cwd)(openRef)).toBeDefined();
+
+		const sourceFile = path.join(cwd, "main-session.jsonl");
+		const confined = await createPersistedSession(cwd, {}, { forkSource: sourceFile });
+		const peek = await SessionManager.peekSessionInit(confined);
+		expect(peek?.init).not.toBeNull();
+		expect(peek?.forkSource).toBe(sourceFile);
+		expect(await fs.promises.stat(peek!.cwd)).toBeDefined();
+		const confinedRef = createRef(confined);
+		expect(await createFactory(cwd)(confinedRef)).toBeUndefined();
 	});
 
 	// The ref's display name is a generated label; `agents: [x]` rule scoping keys on the persisted
