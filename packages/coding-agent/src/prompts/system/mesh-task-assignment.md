@@ -5,16 +5,16 @@ Your final message is sent to the peer verbatim: report what you did, what chang
 
 Earlier exchanges in this thread, oldest first:
 {% for item in history %}
-<request>
+<mesh-request>
 {{ item.question }}
-</request>
-<report>
+</mesh-request>
+<mesh-report>
 {{ item.answer }}
-</report>
+</mesh-report>
 {% endfor %}
 {% endif %}
 
 Task:
-<request>
+<mesh-request>
 {{ question }}
-</request>
+</mesh-request>

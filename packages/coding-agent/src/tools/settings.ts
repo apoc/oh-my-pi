@@ -8,7 +8,7 @@ import { cfgCompactionExperimentalContextManagement } from "../session/context-s
 import { cfgEvalJs, cfgEvalPy } from "../eval/settings";
 import { cfgLspEnabled } from "../lsp/settings";
 import toolInterceptorQuestionsFile from "../prompts/judge/tool-interceptor.json" with { type: "json" };
-import { cfgMeshEnabled } from "../mesh/settings";
+import { cfgOperatorMeshEnabled } from "../mesh/settings";
 import { cfgTaskMaxRecursionDepth } from "../task/settings";
 
 const EMPTY_STRING_ARRAY: string[] = [];
@@ -532,7 +532,7 @@ export const cfgToolsRestrictedFolders = register({
 		editor: "json",
 		description:
 			'Folders where every read, write, edit, search, or command needs an explicit approval, whatever the approval mode or a remembered grant. The folder and everything under it is restricted; commands are matched by the directory they run in. A JSON list of paths, e.g. ["~/secrets"].',
-		condition: "restrictedFoldersNotProject",
+		condition: "notProject",
 	},
 	validate: raw => {
 		if (raw === undefined) return;
@@ -1588,7 +1588,7 @@ export const cfgBuiltinToolGates = combine({
 	grep: cfgGrepEnabled,
 	launch: cfgLaunchEnabled,
 	lsp: cfgLspEnabled,
-	mesh: cfgMeshEnabled,
+	mesh: cfgOperatorMeshEnabled,
 	security: cfgSecurityEnabled,
 	taskMaxRecursionDepth: cfgTaskMaxRecursionDepth,
 	todo: cfgTodoEnabled,

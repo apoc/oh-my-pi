@@ -126,6 +126,12 @@ export interface SessionHeader {
 	 * source: `history://`, `agent://`, and inherited `local://` spills read them from there.
 	 */
 	forkSource?: string;
+	/**
+	 * Session id of {@link forkSource}. A source on a long Windows artifacts path
+	 * keeps its `local://` root under `%TEMP%/omp-local/<id>`; the fork needs the
+	 * id to find it. Absent on headers written before it was recorded.
+	 */
+	forkSourceSessionId?: string;
 }
 
 /** A session's spend as the status line bills it: its own calls, its subagent tree's, and their AI credits. */
