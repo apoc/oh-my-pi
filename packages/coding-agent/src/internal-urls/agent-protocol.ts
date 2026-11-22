@@ -131,11 +131,35 @@ function peersByProject(peers: MeshPeer[], own: string | undefined, now: number)
 }
 
 function crossInstanceEnabled(context?: ResolveContext): boolean {
+	// A confined fork reads only its source's artifacts: no other instance's agents.
+	if (context?.session?.forkSourceArtifactsDir) return false;
 	const session = context?.session;
 	const settings = session?.settings ?? context?.settings;
 	if (settings === undefined || !cfgTaskCrossInstance.get(settings)) return false;
 	// A subagent with `task.peerMessaging` off gets no peer roster either: it coordinates only through its result.
 	return session === undefined || !isSubagentToolSession(session) || cfgTaskPeerMessaging.get(settings);
+}
+
+/**
+ * The registry whose agents `agent://<id>` answers for beyond published outputs.
+ * A confined fork gets none: every registered agent (other responder threads
+ * included) lives outside its source's artifacts.
+ */
+function visibleRegistry(context?: ResolveContext): AgentRegistryApi | undefined {
+	if (context?.session?.forkSourceArtifactsDir) return undefined;
+	return context?.agentRegistry ?? AgentRegistry.global();
+}
+
+/**
+ * Artifacts dirs a confined fork reads `agent://` outputs from: its source's, then its own (its
+ * scouts publish there, and their full output is linked from task results). `undefined` for any
+ * other caller.
+ */
+function forkOutputDirs(context?: ResolveContext): string[] | undefined {
+	const forkDir = context?.session?.forkSourceArtifactsDir ?? context?.forkSourceArtifactsDir;
+	if (!forkDir) return undefined;
+	const ownDir = context?.session?.getArtifactsDir?.() ?? context?.sessionFile?.slice(0, -6);
+	return ownDir && ownDir !== forkDir ? [forkDir, ownDir] : [forkDir];
 }
 
 function decodeSegment(segment: string): string {
@@ -392,9 +416,11 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		if (outputId === "all" || hasPathExtraction(url)) return null;
 		if (crossInstanceEnabled(context) && (outputId === "peers" || /^\d+$/.test(outputId))) return null;
 		const { dirs, root, storage } = await this.#outputScope(context);
-		const registry = context?.agentRegistry ?? AgentRegistry.global();
-		const ref = registry.get(outputId);
-		if (ref && isTranscriptRefInScope(ref, root, storage) && isSuperseded(registry, outputId)) return null;
+		const registry = visibleRegistry(context);
+		const ref = registry?.get(outputId);
+		if (registry && ref && isTranscriptRefInScope(ref, root, storage) && isSuperseded(registry, outputId)) {
+			return null;
+		}
 		if (dirs.length === 0) return null;
 		const foundPath = (await this.#findOutput(dirs, outputId)).foundPath;
 		return foundPath && !(await isBlankFile(foundPath)) ? foundPath : null;
@@ -495,7 +521,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		}
 		const crossInstance = crossInstanceEnabled(context);
 		if (crossInstance && outputId === "peers") return this.#resolvePeers(url);
-		const registry = context?.agentRegistry ?? AgentRegistry.global();
+		const registry = visibleRegistry(context);
 		const pid = crossInstance ? pidTarget(url) : undefined;
 		if (pid && !pid.local) return this.#resolvePeer(url, pid);
 		return this.#resolveOutput(url, {
@@ -763,9 +789,9 @@ export class AgentProtocolHandler implements ProtocolHandler {
 	 * pre-existing global scan untouched.
 	 */
 	async #outputScope(context: ResolveContext | undefined): Promise<Pick<OutputTarget, "dirs" | "root" | "storage">> {
-		// A confined fork reads its source's agent outputs in place, nothing else.
-		const forkDir = context?.session?.forkSourceArtifactsDir;
-		if (forkDir) return { dirs: [forkDir] };
+		// A confined fork reads its source's agent outputs in place, plus its own scouts'.
+		const forkDirs = forkOutputDirs(context);
+		if (forkDirs) return { dirs: forkDirs };
 		const storage = callerTranscriptStorage(context);
 		const registry = (storage && context?.agentRegistry) || AgentRegistry.global();
 		const root = context?.sessionFile
@@ -824,9 +850,10 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		return { foundPath, jsonPath, anyDirExists, availableIds };
 	}
 
-	async complete(): Promise<UrlCompletion[]> {
+	async complete(_query?: string, context?: ResolveContext): Promise<UrlCompletion[]> {
 		const ids = new Set<string>();
-		for (const dir of artifactsDirsFromRegistry()) {
+		const forkDirs = forkOutputDirs(context);
+		for (const dir of forkDirs ?? artifactsDirsFromRegistry()) {
 			let files: string[];
 			try {
 				files = await fs.readdir(dir);

@@ -3,16 +3,16 @@ Mesh peer `{{ from }}` (host `{{ host }}`) asks about this session.
 
 Earlier exchanges in this thread, oldest first:
 {% for item in history %}
-<question>
+<mesh-question>
 {{ item.question }}
-</question>
-<answer>
+</mesh-question>
+<mesh-answer>
 {{ item.answer }}
-</answer>
+</mesh-answer>
 {% endfor %}
 {% endif %}
 
 Answer this question:
-<question>
+<mesh-question>
 {{ question }}
-</question>
+</mesh-question>

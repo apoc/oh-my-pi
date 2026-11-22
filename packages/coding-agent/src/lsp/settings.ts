@@ -55,7 +55,7 @@ export const cfgLspProjectConfig = register({
 		description:
 			"Load language-server definitions from the project (lsp.json/.lsp.* in the working directory, lsp.* under .omp/, .claude/ and other project config dirs, project-scoped plugins). Off: only user-level config applies. Project settings cannot set this",
 		// The editor writes the global layer; hide it while a project layer supplies a (disregarded) value.
-		condition: "lspProjectConfigNotProject",
+		condition: "notProject",
 	},
 });
 
@@ -69,7 +69,7 @@ export const cfgLspLocalBinaries = register({
 		label: "Project-Local LSP Binaries",
 		description:
 			"Prefer language-server binaries from project directories (node_modules/.bin, .venv/bin, venv/bin, vendor/bundle/bin, bin, …) over PATH. Off: servers resolve from PATH only. Project settings cannot set this",
-		condition: "lspLocalBinariesNotProject",
+		condition: "notProject",
 	},
 });
 
@@ -83,7 +83,7 @@ export const cfgLspWorkspaceDiagnostics = register({
 		label: "Workspace Diagnostics",
 		description:
 			'Let lsp diagnostics with file "*" run the project\'s checkers (cargo check, npx tsc --noEmit, go build, pyright), which execute project-controlled code and config. Project settings cannot set this',
-		condition: "lspWorkspaceDiagnosticsNotProject",
+		condition: "notProject",
 	},
 });
 
