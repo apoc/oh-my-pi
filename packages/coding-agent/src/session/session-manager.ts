@@ -5401,7 +5401,7 @@ export class SessionManager {
 	static inMemory(
 		cwd: string = getProjectDir(),
 		storage: SessionStorage = new MemorySessionStorage(),
-		options?: NewSessionOptions,
+		options?: Pick<NewSessionOptions, "sessionId" | "forkSource">,
 	): SessionManager {
 		const manager = new SessionManager(cwd, "", false, storage);
 		manager.#resetToNewSession(options);

@@ -10,8 +10,8 @@ import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
 import { isEnoent, logger, Snowflake, toError } from "@oh-my-pi/pi-utils";
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
+import { MESH_THREADS_DIR } from "../session/artifacts-dir-entries";
 import { writeFileAtomically } from "../utils/atomic-file";
-import { MESH_THREADS_DIRNAME } from "../internal-urls/registry-helpers";
 import type { MeshErrorCode, MeshSender, MeshThreadKind } from "./wire";
 
 type MeshTurnStatus = "queued" | "running" | "complete" | "error" | "interrupted";
@@ -364,7 +364,7 @@ export class MeshThreadStore {
 
 	#resolveDirectory(): string | undefined {
 		const artifactsDir = this.#host.getArtifactsDir();
-		return artifactsDir === null ? undefined : path.join(artifactsDir, MESH_THREADS_DIRNAME);
+		return artifactsDir === null ? undefined : path.join(artifactsDir, MESH_THREADS_DIR);
 	}
 
 	#onSessionChanged(): void {

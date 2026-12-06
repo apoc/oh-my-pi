@@ -111,7 +111,16 @@ describe("AgentOutputManager", () => {
 	it("reserves each fixed entry name of the session folder, in any letter case", async () => {
 		// Each name is an entry the session folder keeps; an id writes `<id>.jsonl` and takes `<id>/` as its
 		// own folder. Any letter case, because a case-insensitive volume folds it.
-		const names = ["Local", "btw-history", "annotation-drafts", "blobs", "changes", "mcp", "url-search"];
+		const names = [
+			"Local",
+			"btw-history",
+			"annotation-drafts",
+			"blobs",
+			"changes",
+			"mcp",
+			"url-search",
+			"mesh-threads",
+		];
 		const ids = await Promise.all(names.map(name => new AgentOutputManager(() => null).allocate(name)));
 		expect(ids).toEqual(names.map(name => `${name}-2`));
 		// Names that only share a prefix keep their names.
