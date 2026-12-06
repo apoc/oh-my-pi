@@ -2,11 +2,11 @@
  * On-disk layout of mesh data inside a session's artifacts dir.
  */
 import * as path from "node:path";
-import { MESH_THREADS_DIRNAME } from "../internal-urls/registry-helpers";
+import { MESH_THREADS_DIR } from "../session/artifacts-dir-entries";
 
 /** Persistent artifacts root of one thread's responders (transcripts, outputs). */
 export function meshResponderArtifactsDir(artifactsDir: string, threadId: string): string {
-	return path.join(artifactsDir, MESH_THREADS_DIRNAME, "responders", threadId);
+	return path.join(artifactsDir, MESH_THREADS_DIR, "responders", threadId);
 }
 
 /**

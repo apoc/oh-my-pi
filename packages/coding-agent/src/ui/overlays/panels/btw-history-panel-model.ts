@@ -709,7 +709,7 @@ export class BtwHistoryModel implements DictationTarget {
 				break;
 			case "start":
 				this.openStart();
-				break;
+				return;
 			case "send":
 				void this.submitFollowUp();
 				break;

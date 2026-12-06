@@ -5929,6 +5929,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			}
 			const sessionManagerPromise = fork
 				? SessionManager.forkFrom(fork.sourceFile, effectiveCwd, undefined, options.sessionStorage, {
+						trigger: "task",
 						confined: true,
 						suppressBreadcrumb: true,
 						sessionFile: subtaskSessionFile,
