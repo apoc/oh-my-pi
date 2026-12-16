@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added `stripBidiControls`, which removes Unicode bidi embedding, override, isolate and mark controls from untrusted text
+- Added `isEnvFromProjectDotenv`, which tells whether an environment variable came from the working directory's dotenv files (autoloaded by Bun or loaded by omp) rather than the launch environment, and `isBunTestEntrypoint`, the `bun test` entrypoint check without the `PI_TEST_RUNTIME` marker
+
 ## [19.7.0] - 2026-12-15
 
 ### Fixed
@@ -74,10 +79,6 @@
 ### Added
 
 - Added `stringifyJsonLine` and `escapeJsonLineBreakers` to `@oh-my-pi/pi-utils/json` to keep each JSON Lines record on a single line, even for readers that recognize extra line separators, such as Python’s `str.splitlines()` ([#22062](https://github.com/can1357/oh-my-pi/pull/22062) by [@abilliontokens](https://github.com/abilliontokens)).
-### Added
-
-- Added `stripBidiControls`, which removes Unicode bidi embedding, override, isolate and mark controls from untrusted text
-- Added `isEnvFromProjectDotenv`, which tells whether an environment variable came from the working directory's dotenv files (autoloaded by Bun or loaded by omp) rather than the launch environment, and `isBunTestEntrypoint`, the `bun test` entrypoint check without the `PI_TEST_RUNTIME` marker
 
 ## [19.4.4] - 2026-12-04
 
