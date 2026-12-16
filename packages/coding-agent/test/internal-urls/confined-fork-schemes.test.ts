@@ -12,8 +12,10 @@ import {
 } from "@oh-my-pi/pi-coding-agent/internal-urls";
 import { InternalUrlFilesystem } from "@oh-my-pi/pi-coding-agent/internal-urls/url-filesystem";
 import { getMemoryRoot } from "@oh-my-pi/pi-coding-agent/memories";
+import { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { forkIsolationOptions } from "@oh-my-pi/pi-coding-agent/task/fork-isolation";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { ShellFsOp } from "@oh-my-pi/pi-natives";
@@ -78,6 +80,7 @@ afterEach(async () => {
 	InternalUrlRouter.resetForTests();
 	LocalProtocolHandler.resetOverrideForTests();
 	setAgentDir(previousAgentDir);
+	MCPManager.resetForTests();
 	await removeWithRetries(cleanupRoot);
 });
 
@@ -91,6 +94,7 @@ describe("InternalUrlRouter confined-fork scheme gate", () => {
 		["mr", "mr://abc"],
 		["vault", "vault://?op=bogus"],
 		["memory", "memory://root"],
+		["session", "session://abc"],
 	])("refuses %s:// resolve for a confined session", async (scheme, url) => {
 		await expect(InternalUrlRouter.instance().resolve(url, confined())).rejects.toThrow(
 			`${scheme}:// is unavailable: ${CONFINED} cannot use ${scheme}:// URLs.`,
@@ -167,10 +171,25 @@ describe("InternalUrlRouter confined-fork scheme gate", () => {
 		const resource = await InternalUrlRouter.instance().resolve("local://note.md", confined());
 		expect(resource.content).toBe("allowed");
 	});
+
+	it("resolves mcp:// only outside a confined fork's MCP scope", async () => {
+		MCPManager.setInstance({
+			getConnectedServers: () => ["server"],
+			waitForPendingConnections: async () => {},
+			getServerResources: () => ({ resources: [{ uri: "test://doc", name: "doc" }], templates: [] }),
+			ensureServerResources: async () => {},
+			readServerResource: async () => ({ contents: [{ uri: "test://doc", text: "mcp secret" }] }),
+		} as unknown as MCPManager);
+		const router = InternalUrlRouter.instance();
+		const forked = confined();
+		forked.session = { ...forked.session!, mcpServers: forkIsolationOptions(cwd).mcpServers };
+		await expect(router.resolve("mcp://test://doc", forked)).rejects.toThrow("This agent has no MCP servers");
+		expect((await router.resolve("mcp://test://doc", unconfined())).content).toBe("mcp secret");
+	});
 });
 
 describe("InternalUrlRouter confined-fork prompt advertisement", () => {
-	const DENIED = ["ssh", "issue", "pr", "mr", "vault", "memory"];
+	const DENIED = ["ssh", "issue", "pr", "mr", "vault", "memory", "session"];
 	const host: SchemeHost = {
 		skillUriAccess: false,
 		ruleCount: 0,

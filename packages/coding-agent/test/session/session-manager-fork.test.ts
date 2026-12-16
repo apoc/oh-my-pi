@@ -717,4 +717,40 @@ describe("fork copies of saved history", () => {
 		expect(findToolResult(branch, "call-live").isError).toBe(true);
 		expect(collectPendingToolCalls(branch)).toEqual([]);
 	});
+
+	it.each([false, true])(
+		"persists a confined fork's neutralized session_init (resetInheritedCost=%p)",
+		async resetInheritedCost => {
+			using tempDir = TempDir.createSync("omp-session-fork-confined-init-");
+			const init = {
+				type: "session_init",
+				id: "i1",
+				parentId: null,
+				timestamp,
+				systemPrompt: ["sys"],
+				task: "t",
+				tools: ["read"],
+			};
+			const source = await writeSpacedSource(tempDir.path(), [
+				init,
+				...history.map(e => ({ ...e, parentId: e.parentId ?? "i1" })),
+			]);
+			const manager = await SessionManager.forkFrom(
+				source.sourceFile,
+				source.cwd,
+				path.join(source.root, "confined"),
+				undefined,
+				{
+					confined: true,
+					suppressBreadcrumb: true,
+					resetInheritedCost,
+				},
+			);
+			const file = manager.getSessionFile();
+			await manager.close();
+			const reopened = await loadHistory(file!);
+			expect(reopened.some(entry => entry.type === "session_init")).toBe(false);
+			expect(reopened[0]).toMatchObject({ type: "custom", customType: "source_session_init", id: "i1" });
+		},
+	);
 });

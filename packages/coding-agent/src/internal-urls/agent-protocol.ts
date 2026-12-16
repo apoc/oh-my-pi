@@ -162,7 +162,7 @@ function forkOutputDirs(context?: ResolveContext): string[] | undefined {
 	const forkSource = context?.session?.forkSource;
 	if (forkSource === undefined) return undefined;
 	const forkDir = artifactsDirectoryFor(forkSource);
-	const ownDir = context?.session?.getArtifactsDir?.() ?? context?.sessionFile?.slice(0, -6);
+	const ownDir = context?.session?.getArtifactsDir?.() ?? artifactsDirectoryFor(context?.sessionFile);
 	return [...new Set([ownDir, forkDir].filter((dir): dir is string => !!dir))];
 }
 

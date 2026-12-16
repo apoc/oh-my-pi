@@ -8,7 +8,7 @@ import type {
 } from "@oh-my-pi/pi-agent-core";
 import { isRecord, prompt, truncate } from "@oh-my-pi/pi-utils";
 import { ToolError } from "./tool-errors";
-import { raceJobSettlement, resolveAutoBackgroundWaitMs } from "../async";
+import { FOREGROUND_WINDOW_MS, raceJobSettlement, resolveAutoBackgroundWaitMs } from "../async";
 import { MeshEngineError, type MeshIncomingReply } from "../mesh/engine";
 import {
 	describeMeshRefusal,
@@ -92,6 +92,11 @@ function argumentError(kind: MeshSendKind, problem: string): ToolError {
 	return new ToolError(`mesh_send ${kind}: ${problem}`);
 }
 
+/** The configured inline wait before backgrounding, capped at the foreground window bash and eval share. */
+function foregroundThresholdMs(settings: ToolSession["settings"]): number {
+	return Math.min(FOREGROUND_WINDOW_MS, Math.max(0, Math.floor(cfgMeshAutoBackgroundThresholdMs.get(settings))));
+}
+
 export class MeshSendTool implements AgentTool<typeof meshSendSchema, MeshSendDetails> {
 	readonly name = "mesh_send";
 	readonly label = "Mesh Send";
@@ -110,7 +115,7 @@ export class MeshSendTool implements AgentTool<typeof meshSendSchema, MeshSendDe
 		const settings = this.#session.settings;
 		return prompt.render(meshSendDescription, {
 			autoBackgroundEnabled: cfgMeshAutoBackgroundEnabled.get(settings),
-			autoBackgroundSeconds: Math.max(0, cfgMeshAutoBackgroundThresholdMs.get(settings)) / 1000,
+			autoBackgroundSeconds: foregroundThresholdMs(settings) / 1000,
 			maxWatchTtlSec: meshProtocolLimits().maxWatchTtlSec,
 		});
 	}
@@ -237,7 +242,7 @@ export class MeshSendTool implements AgentTool<typeof meshSendSchema, MeshSendDe
 		const settings = this.#session.settings;
 		const manager = this.#session.asyncJobManager;
 		const timeoutMs = pending.timeoutSec * 1000;
-		const thresholdMs = Math.max(0, Math.floor(cfgMeshAutoBackgroundThresholdMs.get(settings)));
+		const thresholdMs = foregroundThresholdMs(settings);
 		// A wait no longer than the threshold never backgrounds; at the job cap the call waits inline.
 		if (!cfgMeshAutoBackgroundEnabled.get(settings) || !manager || manager.atCapacity || timeoutMs <= thresholdMs) {
 			const reply = await outbound.awaitReply(pending.msgId, timeoutMs, signal);
@@ -277,7 +282,7 @@ export class MeshSendTool implements AgentTool<typeof meshSendSchema, MeshSendDe
 				throwIfAborted(signal);
 			}
 			steered = waited.kind === "steer";
-			manager.backgroundJob(jobId);
+			manager.backgroundJob(jobId, { foregroundWindowSpent: waited.kind === "elapsed" });
 		}
 		details.answered = false;
 		details.jobId = jobId;

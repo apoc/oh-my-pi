@@ -9,7 +9,7 @@ use super::*;
 use crate::{
 	InstanceError, InstanceHost, Registration,
 	collab::{
-		CollabAccess, CollabAnswer, CollabHandler, CollabHostSnapshot, CollabInputKind,
+		CollabAccess, CollabAnswer, CollabHandler, CollabHostSnapshot, CollabInput, CollabInputKind,
 		CollabLinkErrorCode, CollabModel, CollabQuery, CollabSource, NAMESPACE, ResolveError,
 		bound_utf16, list_hosts, resolve_link,
 	},
@@ -38,7 +38,7 @@ fn snapshot(session_id: &str) -> CollabHostSnapshot {
 		relay_connected: true,
 		input_required:  false,
 		busy:            Some(false),
-		input_kind:      Some(None),
+		input_kind:      CollabInput::Nothing,
 		access:          CollabAccess::Control,
 	}
 }
@@ -409,20 +409,23 @@ fn input_kind_keeps_none_pending_apart_from_unreported_and_drops_unknown_kinds()
 			.ok()
 			.map(|snapshot| snapshot.input_kind)
 	};
-	assert_eq!(parse(Some(json!("ask"))), Some(Some(Some(CollabInputKind::Ask))));
-	assert_eq!(parse(Some(Value::Null)), Some(Some(None)), "null is nothing pending");
-	assert_eq!(parse(None), Some(None), "an older host does not report it");
-	assert_eq!(parse(Some(json!("elicitation"))), Some(None), "an unknown kind reads as unreported");
+	assert_eq!(parse(Some(json!("ask"))), Some(CollabInput::Kind(CollabInputKind::Ask)));
+	assert_eq!(parse(Some(Value::Null)), Some(CollabInput::Nothing), "null is nothing pending");
+	assert_eq!(parse(None), Some(CollabInput::Unreported), "an older host does not report it");
+	assert_eq!(
+		parse(Some(json!("elicitation"))),
+		Some(CollabInput::Unreported),
+		"an unknown kind reads as unreported"
+	);
 	assert_eq!(parse(Some(json!(3))), None, "a non-string kind is a malformed snapshot");
 
-	for input_kind in [Some(Some(CollabInputKind::Dialog)), Some(None), None] {
+	for input_kind in
+		[CollabInput::Kind(CollabInputKind::Dialog), CollabInput::Nothing, CollabInput::Unreported]
+	{
+		let reported = input_kind != CollabInput::Unreported;
 		let sent = CollabHostSnapshot { input_kind, ..snapshot("s") };
 		let wire = serde_json::to_value(&sent).unwrap();
-		assert_eq!(
-			wire.get("inputKind").is_some(),
-			input_kind.is_some(),
-			"unreported stays off the wire"
-		);
+		assert_eq!(wire.get("inputKind").is_some(), reported, "unreported stays off the wire");
 		assert_eq!(serde_json::from_value::<CollabHostSnapshot>(wire).unwrap(), sent);
 	}
 }

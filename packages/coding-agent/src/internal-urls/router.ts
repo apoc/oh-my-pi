@@ -94,8 +94,9 @@ const WHOLE_FILE_SELECTOR_RE = /^(?:raw|conflicts)$/i;
 // Schemes a confined fork (a mesh `ask` responder, or any subagent it spawns: every
 // caller whose session has `forkSource`) may not reach. They leave the copied
 // transcript's sandbox: `ssh` reaches remote hosts, `issue`/`pr`/`mr` make
-// authenticated network calls as the user, and `vault`/`memory` expose personal
-// data that lives outside the source session. Enforced centrally through
+// authenticated network calls as the user, `vault`/`memory` expose personal
+// data that lives outside the source session, and `session` reads every other
+// session's transcript. Enforced centrally through
 // {@link confinedSchemeRefusal}, not per handler.
 const CONFINED_FORK_DENIED_SCHEMES: Record<string, true> = {
 	ssh: true,
@@ -104,6 +105,7 @@ const CONFINED_FORK_DENIED_SCHEMES: Record<string, true> = {
 	mr: true,
 	vault: true,
 	memory: true,
+	session: true,
 };
 
 /**

@@ -85,7 +85,9 @@ const completionDiskIds = new LRUCache<string, Promise<string[]>>({ max: 8, ttl:
 
 function diskIdsForCompletion(forkDir: string | null | undefined): Promise<string[]> {
 	const confined = forkDir !== undefined;
-	const key = confined ? `\0fork\0${forkDir ?? ""}` : artifactsDirsFromRegistry({ diskTranscriptsOnly: true }).join("\0");
+	const key = confined
+		? `\0fork\0${forkDir ?? ""}`
+		: artifactsDirsFromRegistry({ diskTranscriptsOnly: true }).join("\0");
 	const cached = completionDiskIds.get(key);
 	if (cached) return cached;
 	const ids = sessionFilesFromDisk(forkDir ?? undefined, { onlyPreferred: confined }).then(files => [...files.keys()]);

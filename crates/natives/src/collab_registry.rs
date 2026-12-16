@@ -169,10 +169,13 @@ impl CollabHostSnapshot {
 			input_required:  self.input_required,
 			busy:            self.busy.into(),
 			// An unknown kind reads as unreported, as on the wire.
-			input_kind:      self.input_kind.and_then(|kind| match kind {
-				Either::A(kind) => kind.parse().ok().map(Some),
-				Either::B(Null) => Some(None),
-			}),
+			input_kind:      match self.input_kind {
+				None => collab::CollabInput::Unreported,
+				Some(Either::B(Null)) => collab::CollabInput::Nothing,
+				Some(Either::A(kind)) => kind
+					.parse()
+					.map_or(collab::CollabInput::Unreported, collab::CollabInput::Kind),
+			},
 			access:          self.access.parse().ok()?,
 		})
 	}
@@ -195,9 +198,11 @@ impl CollabHostSnapshot {
 			relay_connected: snapshot.relay_connected,
 			input_required:  snapshot.input_required,
 			busy:            nullable(snapshot.busy),
-			input_kind:      snapshot
-				.input_kind
-				.map(|kind| nullable(kind.map(|kind| kind.as_str().to_owned()))),
+			input_kind:      match snapshot.input_kind {
+				collab::CollabInput::Unreported => None,
+				collab::CollabInput::Nothing => Some(Either::B(Null)),
+				collab::CollabInput::Kind(kind) => Some(Either::A(kind.as_str().to_owned())),
+			},
 			access:          snapshot.access.as_str().to_owned(),
 		}
 	}
@@ -495,19 +500,19 @@ mod tests {
 			let native = CollabHostSnapshot { input_kind, ..snapshot() }
 				.into_native()
 				.expect("valid snapshot");
-			(native.input_kind, CollabHostSnapshot::from_native(native).input_kind)
+			(native.input_kind.clone(), CollabHostSnapshot::from_native(native).input_kind)
 		};
 		let (native, back) = through(Some(Either::A("ask".into())));
-		assert_eq!(native, Some(Some(collab::CollabInputKind::Ask)));
+		assert_eq!(native, collab::CollabInput::Kind(collab::CollabInputKind::Ask));
 		assert!(matches!(back, Some(Either::A(kind)) if kind == "ask"));
 		let (native, back) = through(Some(Either::B(Null)));
-		assert_eq!(native, Some(None), "null is nothing pending");
+		assert_eq!(native, collab::CollabInput::Nothing, "null is nothing pending");
 		assert!(matches!(back, Some(Either::B(Null))));
 		let (native, back) = through(None);
-		assert_eq!(native, None, "absent is unreported");
+		assert_eq!(native, collab::CollabInput::Unreported, "absent is unreported");
 		assert!(back.is_none());
 		let (native, back) = through(Some(Either::A("elicitation".into())));
-		assert_eq!(native, None, "an unknown kind reads as unreported");
+		assert_eq!(native, collab::CollabInput::Unreported, "an unknown kind reads as unreported");
 		assert!(back.is_none());
 	}
 

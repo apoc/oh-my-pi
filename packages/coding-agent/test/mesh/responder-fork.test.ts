@@ -17,6 +17,7 @@ import { CURRENT_SESSION_VERSION } from "@oh-my-pi/pi-coding-agent/session/sessi
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { parseAgent } from "@oh-my-pi/pi-coding-agent/task/agents";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
+import { forkIsolationOptions } from "@oh-my-pi/pi-coding-agent/task/fork-isolation";
 import { cfgFetchEnabled, cfgWebSearchEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { getAgentDir, prompt, setAgentDir, TempDir } from "@oh-my-pi/pi-utils";
@@ -50,13 +51,13 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-/** The `# Internal URLs` entries that advertise `memory://`, from a request's system prompt blocks. */
-function memoryUrlLines(systemPrompt: readonly string[] | undefined): string[] {
+/** The `# Internal URLs` entries that advertise `scheme://`, from a request's system prompt blocks. */
+function urlLines(systemPrompt: readonly string[] | undefined, scheme: string): string[] {
 	const lines = (systemPrompt ?? []).join("\n").split("\n");
 	const start = lines.indexOf("# Internal URLs");
 	if (start < 0) throw new Error("System prompt has no # Internal URLs section");
 	const end = lines.findIndex((line, index) => index > start && line.trim() === "");
-	return lines.slice(start, end < 0 ? lines.length : end).filter(line => line.startsWith("- memory://"));
+	return lines.slice(start, end < 0 ? lines.length : end).filter(line => line.startsWith(`- ${scheme}://`));
 }
 
 describe("mesh ask responder fork", () => {
@@ -85,7 +86,10 @@ describe("mesh ask responder fork", () => {
 			handler: context => {
 				const fork = context.systemPrompt?.some(block => block.includes("mesh peer")) === true;
 				if (!fork) return { content: [{ type: "text", text: "4*4 is 16" }] };
-				if (context.messages.at(-1)?.role === "toolResult") return { content: [{ type: "text", text: "16" }] };
+				// The scout runs as a background job: its result arrives after the spawn's tool result.
+				if (context.messages.some(message => message.role === "toolResult")) {
+					return { content: [{ type: "text", text: "16" }] };
+				}
 				return {
 					content: [
 						{
@@ -122,7 +126,6 @@ describe("mesh ask responder fork", () => {
 				index: 0,
 				id: AGENT_ID,
 				settings: Settings.isolated({
-					"async.enabled": false,
 					"task.batch": false,
 					// The fork runs at depth 1; its scout needs depth 2 (default is 1).
 					"task.maxRecursionDepth": 2,
@@ -184,8 +187,9 @@ describe("mesh ask responder fork", () => {
 
 	// A confined fork is normally a restricted session, which has no memory backend at all; this
 	// session is deliberately unrestricted so the only thing keeping `memory://` out of its prompt
-	// is the SDK handing `confined` to the prompt builder from the session's fork source.
-	it("builds the system prompt of a confined session fork without memory://, unlike an ordinary session", async () => {
+	// is the SDK handing `confined` to the prompt builder from the session's fork source. Of the fork
+	// isolation options it takes only the MCP server scope, which alone keeps `mcp://` out.
+	it("builds the system prompt of a confined session fork without memory:// or mcp://, unlike an ordinary session", async () => {
 		using tempDir = TempDir.createSync("@omp-mesh-confined-prompt-");
 		const cwd = path.join(tempDir.path(), "project");
 		const sourceFile = path.join(tempDir.path(), "sessions", "host.jsonl");
@@ -211,7 +215,10 @@ describe("mesh ask responder fork", () => {
 		const previousAgentDir = getAgentDir();
 		setAgentDir(path.join(tempDir.path(), "agent"));
 		const sessions: Array<{ dispose(): Promise<void> }> = [];
-		const systemPromptOf = async (sessionManager: SessionManager): Promise<string[]> => {
+		const systemPromptOf = async (
+			sessionManager: SessionManager,
+			mcpServers?: readonly string[],
+		): Promise<string[]> => {
 			const { session } = await createAgentSession({
 				cwd,
 				agentDir: path.join(tempDir.path(), "agent"),
@@ -220,7 +227,6 @@ describe("mesh ask responder fork", () => {
 				model: mock.model,
 				settings: Settings.isolated({
 					"memory.backend": "local",
-					"async.enabled": false,
 					"compaction.enabled": false,
 					"retry.enabled": false,
 					"todo.enabled": false,
@@ -235,6 +241,7 @@ describe("mesh ask responder fork", () => {
 				workspaceTree: { rootPath: cwd, rendered: "", truncated: false, totalLines: 0, agentsMdFiles: [] },
 				enableMCP: false,
 				enableLsp: false,
+				mcpServers,
 			});
 			sessions.push(session);
 			return session.systemPrompt;
@@ -249,11 +256,15 @@ describe("mesh ask responder fork", () => {
 				{ confined: true },
 			);
 			expect(confined.getForkSource()).toBeTruthy();
-			expect(memoryUrlLines(await systemPromptOf(confined))).toEqual([]);
+			const confinedPrompt = await systemPromptOf(confined, forkIsolationOptions(cwd).mcpServers);
+			expect(urlLines(confinedPrompt, "memory")).toEqual([]);
+			expect(urlLines(confinedPrompt, "mcp")).toEqual([]);
 
 			const ordinary = SessionManager.inMemory(cwd);
 			expect(ordinary.getForkSource()).toBeFalsy();
-			expect(memoryUrlLines(await systemPromptOf(ordinary))).toEqual(["- memory://root: project-memory summary."]);
+			const ordinaryPrompt = await systemPromptOf(ordinary);
+			expect(urlLines(ordinaryPrompt, "memory")).toEqual(["- memory://root: project-memory summary."]);
+			expect(urlLines(ordinaryPrompt, "mcp")).toHaveLength(1);
 		} finally {
 			for (const session of sessions) await session.dispose();
 			authStorage.close();

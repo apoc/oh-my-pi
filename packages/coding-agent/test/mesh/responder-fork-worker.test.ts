@@ -254,7 +254,6 @@ describe("mesh ask responder fork on a worker thread", () => {
 				index: 0,
 				id: "MeshAskFork",
 				settings: Settings.isolated({
-					"async.enabled": false,
 					"task.batch": false,
 					// The fork runs at depth 1; its scout needs depth 2 (default is 1).
 					"task.maxRecursionDepth": 2,

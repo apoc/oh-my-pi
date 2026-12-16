@@ -23,6 +23,7 @@ export function forkIsolationOptions(cwd: string) {
 		restrictToolNames: true,
 		enableMCP: false,
 		mcpManager: undefined,
+		mcpServers: [],
 		mcpTools: [],
 		enableIrc: false,
 		enableLsp: false,

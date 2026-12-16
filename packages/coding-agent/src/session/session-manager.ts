@@ -5681,6 +5681,7 @@ export class SessionManager {
 			loaded.malformedRecords === 0 &&
 			repairedUsage === 0 &&
 			!options?.resetInheritedCost &&
+			!options?.confined &&
 			options?.trigger !== "transfer"
 		) {
 			try {

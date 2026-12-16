@@ -271,6 +271,21 @@ describe("mesh_send ask", () => {
 			const jobId = register.mock.results[0]?.value as string;
 			expect(manager.getJob(jobId)).toBeUndefined();
 		});
+
+		it("caps a threshold above the foreground window, so a long wait backgrounds after 60 s instead of blocking inline", async () => {
+			const { manager, run } = backgroundSetup(300, 300_000);
+			const register = vi.spyOn(manager, "register");
+			vi.useFakeTimers();
+			const pending = run();
+			await until(() => register.mock.calls.length > 0, "wait registered as a job");
+			vi.advanceTimersByTime(60_000);
+			const result = await pending;
+			expect(result.details?.answered).toBe(false);
+			const jobId = result.details?.jobId;
+			expect(jobId).toBeDefined();
+			// The elapsed foreground window is credited to the job, like a backgrounded bash command.
+			expect(manager.getJob(jobId!)?.foregroundWindowSpent).toBe(true);
+		});
 	});
 });
 

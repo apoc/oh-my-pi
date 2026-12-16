@@ -363,6 +363,13 @@ async function generateTitleOnlineWithModels(
 			const extractedTitle = extractGeneratedTitle(response.content);
 			const normalized = normalizeGeneratedTitle(extractedTitle, firstMessage);
 			const copiedExample = normalized !== null && copiesPromptExample(normalized, titleSystemPrompt);
+			if (copiedExample) {
+				logger.debug("title-generator: model copied a prompt example", {
+					titleSessionId: sessionId,
+					title: normalized,
+					reason: "copied-example",
+				});
+			}
 			if (extractedTitle === null) return null;
 			return copiedExample ? undefined : (normalized ?? undefined);
 		},

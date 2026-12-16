@@ -15,7 +15,7 @@
 
 use std::{fmt, str::FromStr, sync::Arc, time::Duration};
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, value::RawValue};
 
 use crate::{
@@ -79,8 +79,7 @@ impl FromStr for CollabAccess {
 
 /// What a pending mirrored request asks of a writer, most urgent first: a
 /// permission, a question, any other dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CollabInputKind {
 	Approval,
 	Ask,
@@ -111,15 +110,40 @@ impl FromStr for CollabInputKind {
 	}
 }
 
-/// A present `inputKind`: `null` is "nothing pending"; a kind this build does
-/// not know reads as unreported, so its host stays listable.
-fn known_input_kind<'de, D: Deserializer<'de>>(
-	deserializer: D,
-) -> Result<Option<Option<CollabInputKind>>, D::Error> {
-	Ok(match Option::<String>::deserialize(deserializer)? {
-		None => Some(None),
-		Some(kind) => kind.parse().ok().map(Some),
-	})
+/// The wire `inputKind`: absent is [`Self::Unreported`] (unknown, not "no
+/// input"), `null` is [`Self::Nothing`] pending, else the lowercase kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CollabInput {
+	#[default]
+	Unreported,
+	Nothing,
+	Kind(CollabInputKind),
+}
+
+impl CollabInput {
+	const fn is_unreported(&self) -> bool {
+		matches!(self, Self::Unreported)
+	}
+}
+
+impl Serialize for CollabInput {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		match self {
+			Self::Kind(kind) => serializer.serialize_str(kind.as_str()),
+			Self::Unreported | Self::Nothing => serializer.serialize_none(),
+		}
+	}
+}
+
+impl<'de> Deserialize<'de> for CollabInput {
+	/// A kind this build does not know reads as unreported, so its host stays
+	/// listable.
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		Ok(match Option::<String>::deserialize(deserializer)? {
+			None => Self::Nothing,
+			Some(kind) => kind.parse().map_or(Self::Unreported, Self::Kind),
+		})
+	}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,14 +177,9 @@ pub struct CollabHostSnapshot {
 	/// report it (unknown is not idle).
 	#[serde(default)]
 	pub busy:            Option<bool>,
-	/// Most urgent pending request; `Some(None)` when none is pending, `None`
-	/// when the host does not report it (unknown, not "no input").
-	#[serde(
-		default,
-		skip_serializing_if = "Option::is_none",
-		deserialize_with = "known_input_kind"
-	)]
-	pub input_kind:      Option<Option<CollabInputKind>>,
+	/// Most urgent pending request.
+	#[serde(default, skip_serializing_if = "CollabInput::is_unreported")]
+	pub input_kind:      CollabInput,
 	/// Highest access the host hands out.
 	pub access:          CollabAccess,
 }
